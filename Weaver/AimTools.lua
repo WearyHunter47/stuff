@@ -1,4 +1,4 @@
---[[ //AimTools V2.3 — Weaver Module\\ ]]
+--[[ //AimTools V2.4 — Weaver Module\\ ]]
 local Players          = game:GetService("Players")
 local RunService       = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -16,9 +16,9 @@ local DEFAULTS = {
     AIM_CONFIRMATION_ENABLED = false,
     AIM_RANGE                = 1000,
     AIM_MAX_PENETRATIONS     = 15,
-    AIM_CURSOR_RADIUS        = 80,
+    AIM_CURSOR_RADIUS        = 40,
     AIM_REQUIRE_LOS          = true,
-    AIM_TARGET_PARTS         = {"Head", "UpperTorso", "LowerTorso", "HumanoidRootPart"}, -- NEW
+    AIM_TARGET_PARTS         = {"Head", "UpperTorso", "LowerTorso", "Torso", "LeftUpperArm", "RightUpperArm", "Left Arm", "Right Arm", "Left Leg", "Right Leg", "LeftLowerArm", "RightLowerArm"},
     IGNORE_NO_COLLISION      = true,
     AIM_XRAY_ENABLED         = false,
     XRAY_MAX_DISTANCE        = 300,
@@ -168,7 +168,9 @@ function AimTools:_updateAim(cam)
                                 end
 
                                 if hitTarget then
-                                    if not self.config.AIM_REQUIRE_LOS or #obstructions == 0 then
+                                    -- If LOS is required but we have obstructions, we still save the target IF X-Ray is enabled
+                                    -- so we can draw the X-Ray, but we won't mark it as a ValidTarget
+                                    if not self.config.AIM_REQUIRE_LOS or #obstructions == 0 or self.config.AIM_XRAY_ENABLED then
                                         bestTarget = { player = player, obstructions = obstructions, dist = screenDist, hitPos = part.Position }
                                         bestScreenDist = screenDist
                                     end
@@ -182,12 +184,16 @@ function AimTools:_updateAim(cam)
     end
 
     if bestTarget then
-        bus.ViewLines.ValidTarget[bestTarget.player] = true
-        if bus.AimTools then bus.AimTools.HasTarget = true end
+        local isValidForTargeting = not self.config.AIM_REQUIRE_LOS or #bestTarget.obstructions == 0
+        
+        if isValidForTargeting then
+            bus.ViewLines.ValidTarget[bestTarget.player] = true
+            if bus.AimTools then bus.AimTools.HasTarget = true end
+        end
 
         if self.config.AIM_XRAY_ENABLED and #bestTarget.obstructions > 0 then
             local targetChar = bestTarget.player.Character
-            local targetPos = bestTarget.hitPos -- Use the actual hit part's position
+            local targetPos = bestTarget.hitPos
             local distance = (targetPos - camPos).Magnitude
             
             if distance <= self.config.XRAY_MAX_DISTANCE then
