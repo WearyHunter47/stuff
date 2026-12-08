@@ -330,7 +330,7 @@ function ViewLines:update()
                                 e.sightBeam.Enabled = false
                             else
                                 e.sightBeam.Enabled = cfg.SHOW_SIGHT_BEAM
-                                self:_applySightBeam(e.sightBeam, vis)
+                                self:_applySightAppearance(e.sightBeam, vis)
                             end
                         end
                     else
