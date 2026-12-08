@@ -413,6 +413,42 @@ function Healthbar:_computeRate(now)
     return cfg.DPS_MODE == "Weighted" and sum or sum / math.max(cfg.DPS_WINDOW, 1)
 end
 
+function Healthbar:_getStackBottom()
+    local cfg = self.config
+    local halfW, halfH
+    if cfg.CIRCULAR_ENABLED then
+        halfW, halfH = cfg.CIRCULAR_RADIUS, cfg.CIRCULAR_RADIUS
+    else
+        halfW, halfH = self._barWidthPx/2, self._barHeightPx/2
+    end
+    
+    local lowest = halfH
+    
+    if cfg.TEXT_ENABLED then
+        local _, ay, _, sy = self:_resolveAnchor(cfg.TEXT_POSITION, halfW, halfH, cfg.TEXT_POSITION_GAP)
+        local textY = sy + (cfg.TEXT_OFFSET_Y or 0)
+        local textH = self._textLabel.Size.Y.Offset
+        local textBottom = 0
+        if ay == 1 then textBottom = textY 
+        elseif ay == 0 then textBottom = textY + textH
+        else textBottom = textY + textH/2 end
+        if textBottom > lowest then lowest = textBottom end
+    end
+    
+    if cfg.DPS_ENABLED and self._dpsLabel.Visible then
+        local _, ay, _, sy = self:_resolveAnchor(cfg.DPS_POSITION, halfW, halfH, cfg.DPS_POSITION_GAP)
+        local dpsY = sy + (cfg.DPS_OFFSET_Y or 0)
+        local dpsH = self._dpsLabel.Size.Y.Offset
+        local dpsBottom = 0
+        if ay == 1 then dpsBottom = dpsY
+        elseif ay == 0 then dpsBottom = dpsY + dpsH
+        else dpsBottom = dpsY + dpsH/2 end
+        if dpsBottom > lowest then lowest = dpsBottom end
+    end
+    
+    return lowest
+end
+
 function Healthbar:update()
     local now = os.clock()
     local hum = self._humanoid
@@ -470,6 +506,7 @@ function Healthbar:update()
         end
     else self._dpsLabel.Visible = false end
 
+    -- Dynamic Target Acquired positioning
     if self._targetLabel then
         local hasTarget = false
         if cfg._BUS and cfg._BUS.AimTools then hasTarget = cfg._BUS.AimTools.HasTarget end
@@ -477,8 +514,13 @@ function Healthbar:update()
             for _, v in pairs(cfg._BUS.ViewLines.ValidTarget) do if v then hasTarget = true; break end end
         end
         self._targetLabel.Visible = cfg.TARGET_ENABLED and hasTarget
-        self._targetLabel.Text = cfg.TARGET_TEXT
-        self._targetLabel.TextColor3 = cfg.TARGET_COLOR
+        
+        if self._targetLabel.Visible then
+            local lowestY = self:_getStackBottom()
+            self._targetLabel.Position = UDim2.new(0.5, 0, 0.5, lowestY + cfg.TARGET_OFFSET_Y)
+            self._targetLabel.Text = cfg.TARGET_TEXT
+            self._targetLabel.TextColor3 = cfg.TARGET_COLOR
+        end
     end
 
     self:_updateArrows(now)
