@@ -1,4 +1,4 @@
---[[ //AimTools V2.4 — Weaver Module\\ ]]
+--[[ //AimTools V2.5 — Weaver Module\\ ]]
 local Players          = game:GetService("Players")
 local RunService       = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -14,6 +14,7 @@ local DEFAULTS = {
     NOCLIP_RADIUS            = 2.5,
     NOCLIP_TRANSPARENCY      = 0.6,
     AIM_CONFIRMATION_ENABLED = false,
+    AIM_TEAM_CHECK           = false,
     AIM_RANGE                = 1000,
     AIM_MAX_PENETRATIONS     = 15,
     AIM_CURSOR_RADIUS        = 40,
@@ -29,6 +30,14 @@ local DEFAULTS = {
     XRAY_WIREFRAME_TRANSP    = 0.5,
     UPDATE_INTERVAL          = 0,
     _BUS                     = nil,
+}
+
+local PART_MAP = {
+    Head = "HEAD", UpperTorso = "UP.TORSO", LowerTorso = "LO.TORSO", HumanoidRootPart = "TORSO", Torso = "TORSO",
+    LeftUpperArm = "L.UP.ARM", RightUpperArm = "R.UP.ARM", ["Left Arm"] = "L.ARM", ["Right Arm"] = "R.ARM",
+    LeftLowerArm = "L.LOW.ARM", RightLowerArm = "R.LOW.ARM",
+    LeftUpperLeg = "L.UP.LEG", RightUpperLeg = "R.UP.LEG", LeftLowerLeg = "L.LOW.LEG", RightLowerLeg = "R.LOW.LEG",
+    ["Left Leg"] = "L.LEG", ["Right Leg"] = "R.LEG"
 }
 
 function AimTools.new(overrides)
@@ -107,27 +116,28 @@ function AimTools:_updateNoclip(cam)
     local overlapParams = OverlapParams.new()
     overlapParams.FilterType = Enum.RaycastFilterType.Exclude
     overlapParams.FilterDescendantsInstances = { myChar }
+    
+    local rayParams = RaycastParams.new()
+    rayParams.FilterType = Enum.RaycastFilterType.Exclude
+    rayParams.FilterDescendantsInstances = { myChar }
 
+    -- 1. Radius around camera (for 1st person)
     local camParts = workspace:GetPartBoundsInRadius(cam.CFrame.Position, self.config.NOCLIP_RADIUS, overlapParams)
-    local seen = {}
-    for _, p in ipairs(camParts) do seen[p] = true end
+    for _, p in ipairs(camParts) do self:_fadeModel(p, self.config.NOCLIP_TRANSPARENCY, false) end
 
-    local distance = (myRoot.Position - cam.CFrame.Position).Magnitude
-    if distance > 0.5 then
-        local boxSize = Vector3.new(self.config.NOCLIP_RADIUS * 2, self.config.NOCLIP_RADIUS * 2, distance)
-        local boxCFrame = CFrame.lookAt(cam.CFrame.Position, myRoot.Position) * CFrame.new(0, 0, -distance / 2)
-        for _, p in ipairs(workspace:GetPartBoundsInBox(boxCFrame, boxSize, overlapParams)) do
-            if not seen[p] then table.insert(camParts, p); seen[p] = true end
-        end
+    -- 2. Raycast from camera to character (fixes clipping in 3rd person)
+    local dir = myRoot.Position - cam.CFrame.Position
+    local ray = workspace:Raycast(cam.CFrame.Position, dir, rayParams)
+    if ray and ray.Instance then
+        self:_fadeModel(ray.Instance, self.config.NOCLIP_TRANSPARENCY, false)
     end
-    for _, part in ipairs(camParts) do self:_fadeModel(part, self.config.NOCLIP_TRANSPARENCY, false) end
 end
 
 function AimTools:_updateAim(cam)
     local bus = self.config._BUS
     if not bus or not bus.ViewLines then return end
     table.clear(bus.ViewLines.ValidTarget)
-    if bus.AimTools then bus.AimTools.HasTarget = false end
+    if bus.AimTools then bus.AimTools.HasTarget = false; bus.AimTools.TargetPart = nil end
 
     if not self.config.AIM_CONFIRMATION_ENABLED then return end
     local myChar = LocalPlayer.Character
@@ -141,38 +151,39 @@ function AimTools:_updateAim(cam)
 
     for _, player in ipairs(Players:GetPlayers()) do
         if player ~= LocalPlayer then
-            local char = player.Character
-            if char then
-                for _, partName in ipairs(self.config.AIM_TARGET_PARTS) do
-                    local part = char:FindFirstChild(partName)
-                    if part and part:IsA("BasePart") then
-                        local screenPos, onScreen = cam:WorldToViewportPoint(part.Position)
-                        if onScreen then
-                            local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
-                            if screenDist <= bestScreenDist then
-                                local rayOrigin, rayDir, remaining = camPos, (part.Position - camPos).Unit, self.config.AIM_RANGE
-                                local obstructions, hitTarget = {}, false
+            local sameTeam = player.Team and LocalPlayer.Team and player.Team == LocalPlayer.Team
+            if not (self.config.AIM_TEAM_CHECK and sameTeam) then
+                local char = player.Character
+                if char then
+                    for _, partName in ipairs(self.config.AIM_TARGET_PARTS) do
+                        local part = char:FindFirstChild(partName)
+                        if part and part:IsA("BasePart") then
+                            local screenPos, onScreen = cam:WorldToViewportPoint(part.Position)
+                            if onScreen then
+                                local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
+                                if screenDist <= bestScreenDist then
+                                    local rayOrigin, rayDir, remaining = camPos, (part.Position - camPos).Unit, self.config.AIM_RANGE
+                                    local obstructions, hitTarget = {}, false
 
-                                for i = 1, self.config.AIM_MAX_PENETRATIONS do
-                                    local hit = workspace:Raycast(rayOrigin, rayDir * remaining, params)
-                                    if not hit then break end
-                                    remaining = remaining - hit.Distance
-                                    local hitPart = hit.Instance
-                                    if hitPart:IsDescendantOf(char) then hitTarget = true; break end
-                                    
-                                    local model = hitPart:FindFirstAncestorOfClass("Model")
-                                    if not (model and model:FindFirstChildOfClass("Humanoid")) then table.insert(obstructions, hitPart) end
-                                    
-                                    table.insert(params.FilterDescendantsInstances, hitPart)
-                                    rayOrigin = hit.Position + rayDir * 0.1
-                                end
+                                    for i = 1, self.config.AIM_MAX_PENETRATIONS do
+                                        local hit = workspace:Raycast(rayOrigin, rayDir * remaining, params)
+                                        if not hit then break end
+                                        remaining = remaining - hit.Distance
+                                        local hitPart = hit.Instance
+                                        if hitPart:IsDescendantOf(char) then hitTarget = true; break end
+                                        
+                                        local model = hitPart:FindFirstAncestorOfClass("Model")
+                                        if not (model and model:FindFirstChildOfClass("Humanoid")) then table.insert(obstructions, hitPart) end
+                                        
+                                        table.insert(params.FilterDescendantsInstances, hitPart)
+                                        rayOrigin = hit.Position + rayDir * 0.1
+                                    end
 
-                                if hitTarget then
-                                    -- If LOS is required but we have obstructions, we still save the target IF X-Ray is enabled
-                                    -- so we can draw the X-Ray, but we won't mark it as a ValidTarget
-                                    if not self.config.AIM_REQUIRE_LOS or #obstructions == 0 or self.config.AIM_XRAY_ENABLED then
-                                        bestTarget = { player = player, obstructions = obstructions, dist = screenDist, hitPos = part.Position }
-                                        bestScreenDist = screenDist
+                                    if hitTarget then
+                                        if not self.config.AIM_REQUIRE_LOS or #obstructions == 0 or self.config.AIM_XRAY_ENABLED then
+                                            bestTarget = { player = player, obstructions = obstructions, dist = screenDist, hitPos = part.Position, partName = partName }
+                                            bestScreenDist = screenDist
+                                        end
                                     end
                                 end
                             end
@@ -188,7 +199,10 @@ function AimTools:_updateAim(cam)
         
         if isValidForTargeting then
             bus.ViewLines.ValidTarget[bestTarget.player] = true
-            if bus.AimTools then bus.AimTools.HasTarget = true end
+            if bus.AimTools then 
+                bus.AimTools.HasTarget = true 
+                bus.AimTools.TargetPart = PART_MAP[bestTarget.partName] or string.upper(bestTarget.partName)
+            end
         end
 
         if self.config.AIM_XRAY_ENABLED and #bestTarget.obstructions > 0 then
@@ -255,7 +269,7 @@ function AimTools:stop()
     
     local bus = self.config._BUS
     if bus and bus.ViewLines then table.clear(bus.ViewLines.ValidTarget) end
-    if bus and bus.AimTools then bus.AimTools.HasTarget = false end
+    if bus and bus.AimTools then bus.AimTools.HasTarget = false; bus.AimTools.TargetPart = nil end
 end
 
 return AimTools
