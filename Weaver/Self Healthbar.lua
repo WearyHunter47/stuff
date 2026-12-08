@@ -1,4 +1,4 @@
---[[ //Healthbar V2.2 — Weaver Module\\ ]]
+--[[ //Healthbar V2.3 — Weaver Module\\ ]]
 local Players          = game:GetService("Players")
 local RunService       = game:GetService("RunService")
 local TweenService     = game:GetService("TweenService")
@@ -103,6 +103,7 @@ function Healthbar:_buildUI()
     self._root = root
 
     local hud = Instance.new("CanvasGroup"); hud.Name, hud.BackgroundTransparency, hud.AnchorPoint, hud.Position, hud.Size, hud.GroupTransparency, hud.Parent = "HUD", 1, Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 0), self._hudSize, 0, root
+    hud.ClipDescendants = false
     self._hud = hud
 
     local uiScale = Instance.new("UIScale"); uiScale.Scale, uiScale.Parent = 1.0, hud
@@ -140,6 +141,7 @@ function Healthbar:_buildUI()
 
     local targetLabel = Instance.new("TextLabel")
     targetLabel.Name, targetLabel.BackgroundTransparency, targetLabel.AnchorPoint, targetLabel.Position, targetLabel.Size, targetLabel.Font, targetLabel.TextSize, targetLabel.TextColor3, targetLabel.TextStrokeTransparency, targetLabel.TextStrokeColor3, targetLabel.Text, targetLabel.Visible, targetLabel.Parent = "Target", 1, Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0.5, self._barHeightPx/2 + cfg.DPS_POSITION_GAP + cfg.TARGET_OFFSET_Y), UDim2.fromOffset(220, 14), Enum.Font.GothamBold, cfg.TARGET_SIZE, cfg.TARGET_COLOR, 0.5, Color3.fromRGB(0,0,0), cfg.TARGET_TEXT, false, hud
+    targetLabel.ZIndex = 10
     self._targetLabel = targetLabel
 
     local circular = Instance.new("Frame"); circular.Name, circular.BackgroundTransparency, circular.AnchorPoint, circular.Position, circular.Size, circular.Visible, circular.Parent = "Circular", 1, Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 0), UDim2.fromOffset(cfg.CIRCULAR_RADIUS * 2, cfg.CIRCULAR_RADIUS * 2), cfg.CIRCULAR_ENABLED, hud
@@ -506,31 +508,45 @@ function Healthbar:update()
         end
     else self._dpsLabel.Visible = false end
 
-    -- Dynamic Target Acquired positioning
+    -- TARGET ACQUIRED LOGIC
+    local hasTarget = false
+    if cfg._BUS and cfg._BUS.AimTools then hasTarget = cfg._BUS.AimTools.HasTarget end
+    if not hasTarget and cfg._BUS and cfg._BUS.ViewLines and cfg._BUS.ViewLines.ValidTarget then
+        for _, v in pairs(cfg._BUS.ViewLines.ValidTarget) do if v then hasTarget = true; break end end
+    end
+
     if self._targetLabel then
-        local hasTarget = false
-        if cfg._BUS and cfg._BUS.AimTools then hasTarget = cfg._BUS.AimTools.HasTarget end
-        if not hasTarget and cfg._BUS and cfg._BUS.ViewLines and cfg._BUS.ViewLines.ValidTarget then
-            for _, v in pairs(cfg._BUS.ViewLines.ValidTarget) do if v then hasTarget = true; break end end
-        end
         self._targetLabel.Visible = cfg.TARGET_ENABLED and hasTarget
         
         if self._targetLabel.Visible then
             local lowestY = self:_getStackBottom()
             self._targetLabel.Position = UDim2.new(0.5, 0, 0.5, lowestY + cfg.TARGET_OFFSET_Y)
-            self._targetLabel.Text = cfg.TARGET_TEXT
+            
+            local targetPart = cfg._BUS.AimTools and cfg._BUS.AimTools.TargetPart
+            local partStr = targetPart and ("[" .. targetPart .. "] ") or ""
+            
+            self._targetLabel.Text = partStr .. cfg.TARGET_TEXT
             self._targetLabel.TextColor3 = cfg.TARGET_COLOR
         end
     end
 
     self:_updateArrows(now)
 
+    -- DYNAMIC OPACITY (Forces visibility on target)
     local finalHudAlpha
     if cfg.ALWAYS_VISIBLE then finalHudAlpha = cfg.ALWAYS_VISIBLE_ALPHA
     elseif cfg.OPACITY_ENABLED then
         local overrideAlwaysOn = cfg.OPACITY_ALWAYS_VISIBLE_BELOW_ENABLED and pct < (cfg.OPACITY_ALWAYS_VISIBLE_BELOW_PCT or 0.33)
         local targetAlpha
-        if overrideAlwaysOn then targetAlpha = cfg.OPACITY_MIN
+        
+        if hasTarget then
+            targetAlpha = cfg.OPACITY_MIN
+            self._lastChangeTime = now
+            if self._currentAlpha > cfg.OPACITY_MIN then
+                self._currentAlpha = cfg.OPACITY_MIN
+            end
+        elseif overrideAlwaysOn then 
+            targetAlpha = cfg.OPACITY_MIN
         elseif pct >= 0.999 then
             if not self._lastFullHPTime then self._lastFullHPTime = now end
             targetAlpha = (now - self._lastFullHPTime > cfg.OPACITY_FULL_HP_DELAY) and cfg.OPACITY_FULL_HP_TRANSPARENCY or cfg.OPACITY_MIN
@@ -543,10 +559,13 @@ function Healthbar:update()
                 targetAlpha = lerp(cfg.OPACITY_MIN, cfg.OPACITY_MAX_IDLE_FADE, clamp((idle - cfg.OPACITY_IDLE_FADE_START) / span, 0, 1))
             end
         end
+        
         local dt, rate = self._lastDt or (1/60), (targetAlpha < self._currentAlpha) and cfg.OPACITY_FADE_IN_RATE or cfg.OPACITY_FADE_OUT_RATE
         self._currentAlpha = self._currentAlpha + (targetAlpha - self._currentAlpha) * math.min(dt * rate, 1)
         finalHudAlpha = clamp(self._currentAlpha, 0, 1)
-    else finalHudAlpha = 0 end
+    else 
+        finalHudAlpha = 0 
+    end
 
     if self._pulseStart then
         local elapsed = now - self._pulseStart
@@ -604,6 +623,22 @@ function Healthbar:stop()
     self._connections = {}
     if self._charConn then pcall(function() self._charConn:Disconnect() end); self._charConn = nil end
     if self._gui then pcall(function() self._gui:Destroy() end); self._gui = nil end
+end
+
+function Healthbar:setConfig(partial)
+    if not partial then return end
+    local circularChanged = false
+    for k, v in pairs(partial) do
+        self.config[k] = v
+        if k == "CIRCULAR_ENABLED" or k == "CIRCULAR_RADIUS"
+            or k == "CIRCULAR_SEGMENTS" or k == "CIRCULAR_SEG_WIDTH"
+            or k == "CIRCULAR_SEG_OVERLAP" or k == "CIRCULAR_ROUND_ENDS"
+            or k == "CIRCULAR_START_ANGLE" or k == "CIRCULAR_CLOCKWISE" then
+            circularChanged = true
+        end
+    end
+    if circularChanged then self:_rebuildCircular() end
+    self:_recomputeBaseSize()
 end
 
 return Healthbar
