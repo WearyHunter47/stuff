@@ -460,4 +460,108 @@ function Healthbar:update()
     else self._textLabel.Visible = false end
 
     if cfg.DPS_ENABLED then
-        local rate = self:_computeRate
+        local rate = self:_computeRate(now)
+        local rounded = math.floor(math.abs(rate) * 10 + 0.5) / 10
+        if rounded < cfg.DPS_THRESHOLD then self._dpsLabel.Visible = false
+        else
+            self._dpsLabel.Visible = true
+            if rate < 0 then self._dpsLabel.Text, self._dpsLabel.TextColor3 = string.format("%.1f DPS", rounded), cfg.DPS_DAMAGE_COLOR
+            else self._dpsLabel.Text, self._dpsLabel.TextColor3 = string.format("%.1f HPS", rounded), cfg.DPS_HEAL_COLOR end
+        end
+    else self._dpsLabel.Visible = false end
+
+    if self._targetLabel then
+        local hasTarget = false
+        if cfg._BUS and cfg._BUS.AimTools then hasTarget = cfg._BUS.AimTools.HasTarget end
+        if not hasTarget and cfg._BUS and cfg._BUS.ViewLines and cfg._BUS.ViewLines.ValidTarget then
+            for _, v in pairs(cfg._BUS.ViewLines.ValidTarget) do if v then hasTarget = true; break end end
+        end
+        self._targetLabel.Visible = cfg.TARGET_ENABLED and hasTarget
+        self._targetLabel.Text = cfg.TARGET_TEXT
+        self._targetLabel.TextColor3 = cfg.TARGET_COLOR
+    end
+
+    self:_updateArrows(now)
+
+    local finalHudAlpha
+    if cfg.ALWAYS_VISIBLE then finalHudAlpha = cfg.ALWAYS_VISIBLE_ALPHA
+    elseif cfg.OPACITY_ENABLED then
+        local overrideAlwaysOn = cfg.OPACITY_ALWAYS_VISIBLE_BELOW_ENABLED and pct < (cfg.OPACITY_ALWAYS_VISIBLE_BELOW_PCT or 0.33)
+        local targetAlpha
+        if overrideAlwaysOn then targetAlpha = cfg.OPACITY_MIN
+        elseif pct >= 0.999 then
+            if not self._lastFullHPTime then self._lastFullHPTime = now end
+            targetAlpha = (now - self._lastFullHPTime > cfg.OPACITY_FULL_HP_DELAY) and cfg.OPACITY_FULL_HP_TRANSPARENCY or cfg.OPACITY_MIN
+        else
+            self._lastFullHPTime = nil
+            local idle = now - self._lastChangeTime
+            if idle < cfg.OPACITY_IDLE_FADE_START then targetAlpha = cfg.OPACITY_MIN
+            else
+                local span = math.max(cfg.OPACITY_IDLE_FADE_END - cfg.OPACITY_IDLE_FADE_START, 1e-3)
+                targetAlpha = lerp(cfg.OPACITY_MIN, cfg.OPACITY_MAX_IDLE_FADE, clamp((idle - cfg.OPACITY_IDLE_FADE_START) / span, 0, 1))
+            end
+        end
+        local dt, rate = self._lastDt or (1/60), (targetAlpha < self._currentAlpha) and cfg.OPACITY_FADE_IN_RATE or cfg.OPACITY_FADE_OUT_RATE
+        self._currentAlpha = self._currentAlpha + (targetAlpha - self._currentAlpha) * math.min(dt * rate, 1)
+        finalHudAlpha = clamp(self._currentAlpha, 0, 1)
+    else finalHudAlpha = 0 end
+
+    if self._pulseStart then
+        local elapsed = now - self._pulseStart
+        if self._pulsePhase == "in" then
+            local t = clamp(elapsed / self._pulseInDur, 0, 1)
+            self._pulseValue = lerp(1.0, self._pulseTarget, t)
+            if t >= 1 then self._pulsePhase, self._pulseStart = "out", now end
+        else
+            local t = clamp(elapsed / self._pulseOutDur, 0, 1)
+            self._pulseValue = lerp(self._pulseTarget, 1.0, t)
+            if t >= 1 then self._pulseValue, self._pulseStart = 1.0, nil end
+        end
+    end
+
+    local lowHpScale = self:_computeLowHpScale(pct)
+    local combinedScale = lowHpScale * self._pulseValue
+    if self._uiScale then self._uiScale.Scale = combinedScale end
+    local counter = (cfg.LOWHP_SCALE_AFFECTS_TEXT == false) and (1 / math.max(combinedScale, 1e-3)) or 1
+    if self._textCounterScale then self._textCounterScale.Scale = counter end
+    if self._dpsCounterScale then self._dpsCounterScale.Scale = counter end
+    self._hud.GroupTransparency = finalHudAlpha
+end
+
+function Healthbar:_tick()
+    local now = os.clock()
+    self._lastDt, self._lastTick = now - (self._lastTick or now), now
+    local cfg = self.config
+    if cfg.UPDATE_INTERVAL > 0 then
+        if now - self._lastUpdate < cfg.UPDATE_INTERVAL then return end
+        self._lastUpdate = now
+    end
+    self:update()
+end
+
+function Healthbar:start()
+    if self._running then return end
+    self._running, self._lastTick = true, os.clock()
+    self:_track(UserInputService.InputChanged:Connect(function(input)
+        if not self._running then return end
+        if input.UserInputType == Enum.UserInputType.MouseMovement and self.config.FOLLOW_CURSOR then
+            self._root.Position = UDim2.new(0, input.Position.X + self.config.CURSOR_OFFSET_X, 0, input.Position.Y + self.config.CURSOR_OFFSET_Y)
+        end
+    end))
+    local m = UserInputService:GetMouseLocation()
+    self._root.Position = UDim2.new(0, m.X + self.config.CURSOR_OFFSET_X, 0, m.Y + self.config.CURSOR_OFFSET_Y)
+    if LocalPlayer.Character then self:_hookCharacter(LocalPlayer.Character) end
+    self:_track(LocalPlayer.CharacterAdded:Connect(function(char) self:_hookCharacter(char) end))
+    self:_track(workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(function() self:_recomputeBaseSize() end))
+    self:_track(RunService.RenderStepped:Connect(function() if self._running then self:_tick() end end))
+end
+
+function Healthbar:stop()
+    self._running = false
+    for i = #self._connections, 1, -1 do self._connections[i]:Disconnect(); self._connections[i] = nil end
+    self._connections = {}
+    if self._charConn then pcall(function() self._charConn:Disconnect() end); self._charConn = nil end
+    if self._gui then pcall(function() self._gui:Destroy() end); self._gui = nil end
+end
+
+return Healthbar
