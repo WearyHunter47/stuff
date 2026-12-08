@@ -1,241 +1,156 @@
---[[ //AimTools V2.2 — Weaver Module\\ ]]
-local Players          = game:GetService("Players")
-local RunService       = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
-local CoreGui          = game:GetService("CoreGui")
-
-local LocalPlayer = Players.LocalPlayer
-
-local AimTools = {}
-AimTools.__index = AimTools
-
-local DEFAULTS = {
-    NOCLIP_ENABLED           = false,
-    NOCLIP_RADIUS            = 2.5,
-    NOCLIP_TRANSPARENCY      = 0.6,
-    AIM_CONFIRMATION_ENABLED = false,
-    AIM_RANGE                = 1000,
-    AIM_MAX_PENETRATIONS     = 15,
-    AIM_CURSOR_RADIUS        = 40,   -- Lowered for precision
-    AIM_REQUIRE_LOS          = true, -- NEW: Stops confirming through walls
-    IGNORE_NO_COLLISION      = true,
-    AIM_XRAY_ENABLED         = false,
-    XRAY_MAX_DISTANCE        = 300,
-    XRAY_TARGET_TRANSPARENCY = 0.5,
-    XRAY_PREV_TRANSPARENCY   = 0.85,
-    XRAY_THICKNESS           = 4,
-    XRAY_WIREFRAME_COLOR     = Color3.fromRGB(255, 255, 255),
-    XRAY_WIREFRAME_TRANSP    = 0.5,
-    UPDATE_INTERVAL          = 0,
-    _BUS                     = nil,
-}
-
-function AimTools.new(overrides)
-    local self = setmetatable({}, AimTools)
-    self.config = {}
-    for k, v in pairs(DEFAULTS) do self.config[k] = v end
-    if overrides then for k, v in pairs(overrides) do self.config[k] = v end end
-    self._partCache = setmetatable({}, {__mode = "k"})
-    self._activeParts = {}
-    self._connections = {}
-    self._running = false
-    self._lastUpdate = 0
-    return self
-end
-
-function AimTools:_track(conn) self._connections[#self._connections + 1] = conn; return conn end
-
-function AimTools:_resetParts()
-    for _, part in ipairs(self._activeParts) do
-        local data = self._partCache[part]
-        if data then
-            data.activeThisFrame = false
-            if part and part.Parent then part.LocalTransparencyModifier = data.Transparency end
-            if data.Wireframe then data.Wireframe.Parent, data.Wireframe.Adornee = nil, nil end
-        end
+function Healthbar:_getStackBottom()
+    local cfg = self.config
+    local halfW, halfH
+    if cfg.CIRCULAR_ENABLED then
+        halfW, halfH = cfg.CIRCULAR_RADIUS, cfg.CIRCULAR_RADIUS
+    else
+        halfW, halfH = self._barWidthPx/2, self._barHeightPx/2
     end
-    table.clear(self._activeParts)
-end
-
-function AimTools:_fadePart(part, transparency, showWireframe)
-    if not part or not part.Parent or not part:IsA("BasePart") then return end
-    local data = self._partCache[part]
-    if not data then
-        data = { Transparency = part.LocalTransparencyModifier, Wireframe = nil, activeThisFrame = false }
-        self._partCache[part] = data
-    end
-    part.LocalTransparencyModifier = transparency
-    if showWireframe then
-        if not data.Wireframe then
-            data.Wireframe = Instance.new("SelectionBox")
-            data.Wireframe.Name, data.Wireframe.LineThickness = "AimTools_Wireframe", 0.02
-            data.Wireframe.Color3, data.Wireframe.Transparency, data.Wireframe.SurfaceTransparency = self.config.XRAY_WIREFRAME_COLOR, self.config.XRAY_WIREFRAME_TRANSP, 1
-        end
-        data.Wireframe.Adornee, data.Wireframe.Parent = part, CoreGui
-    end
-    if not data.activeThisFrame then data.activeThisFrame = true; table.insert(self._activeParts, part) end
-end
-
-function AimTools:_fadeModel(part, transparency, showWireframe)
-    local model = part:FindFirstAncestorOfClass("Model")
-    if model and model:FindFirstChildOfClass("Humanoid") then return end
-    if part.Parent and part.Parent:IsA("Model") then
-        for _, child in ipairs(part.Parent:GetChildren()) do
-            if child:IsA("BasePart") then self:_fadePart(child, transparency, showWireframe) end
-        end
-    else self:_fadePart(part, transparency, showWireframe) end
-end
-
-function AimTools:_updateNoclip(cam)
-    if not self.config.NOCLIP_ENABLED then return end
-    local myChar = LocalPlayer.Character
-    if not myChar then return end
-    local myRoot = myChar:FindFirstChild("HumanoidRootPart")
-    if not myRoot then return end
-
-    local overlapParams = OverlapParams.new()
-    overlapParams.FilterType = Enum.RaycastFilterType.Exclude
-    overlapParams.FilterDescendantsInstances = { myChar }
-
-    local camParts = workspace:GetPartBoundsInRadius(cam.CFrame.Position, self.config.NOCLIP_RADIUS, overlapParams)
-    local seen = {}
-    for _, p in ipairs(camParts) do seen[p] = true end
-
-    local distance = (myRoot.Position - cam.CFrame.Position).Magnitude
-    if distance > 0.5 then
-        local boxSize = Vector3.new(self.config.NOCLIP_RADIUS * 2, self.config.NOCLIP_RADIUS * 2, distance)
-        local boxCFrame = CFrame.lookAt(cam.CFrame.Position, myRoot.Position) * CFrame.new(0, 0, -distance / 2)
-        for _, p in ipairs(workspace:GetPartBoundsInBox(boxCFrame, boxSize, overlapParams)) do
-            if not seen[p] then table.insert(camParts, p); seen[p] = true end
-        end
-    end
-    for _, part in ipairs(camParts) do self:_fadeModel(part, self.config.NOCLIP_TRANSPARENCY, false) end
-end
-
-function AimTools:_updateAim(cam)
-    local bus = self.config._BUS
-    if not bus or not bus.ViewLines then return end
-    table.clear(bus.ViewLines.ValidTarget)
-    if bus.AimTools then bus.AimTools.HasTarget = false end
-
-    if not self.config.AIM_CONFIRMATION_ENABLED then return end
-    local myChar = LocalPlayer.Character
-    if not myChar then return end
-
-    local mousePos, camPos = UserInputService:GetMouseLocation(), cam.CFrame.Position
-    local params = RaycastParams.new()
-    params.FilterType, params.FilterDescendantsInstances, params.RespectCanCollide, params.IgnoreWater = Enum.RaycastFilterType.Exclude, { myChar }, not self.config.IGNORE_NO_COLLISION, true
-
-    local bestTarget, bestScreenDist = nil, self.config.AIM_CURSOR_RADIUS
-
-    for _, player in ipairs(Players:GetPlayers()) do
-        if player ~= LocalPlayer then
-            local char = player.Character
-            local head = char and char:FindFirstChild("Head")
-            if head then
-                local screenPos, onScreen = cam:WorldToViewportPoint(head.Position)
-                if onScreen then
-                    local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
-                    if screenDist <= bestScreenDist then
-                        local rayOrigin, rayDir, remaining = camPos, (head.Position - camPos).Unit, self.config.AIM_RANGE
-                        local obstructions, hitTarget = {}, false
-
-                        for i = 1, self.config.AIM_MAX_PENETRATIONS do
-                            local hit = workspace:Raycast(rayOrigin, rayDir * remaining, params)
-                            if not hit then break end
-                            remaining = remaining - hit.Distance
-                            local hitPart = hit.Instance
-                            if hitPart:IsDescendantOf(char) then hitTarget = true; break end
-                            
-                            local model = hitPart:FindFirstAncestorOfClass("Model")
-                            if not (model and model:FindFirstChildOfClass("Humanoid")) then table.insert(obstructions, hitPart) end
-                            
-                            table.insert(params.FilterDescendantsInstances, hitPart)
-                            rayOrigin = hit.Position + rayDir * 0.1
-                        end
-
-                        -- NEW: Check LOS requirement before confirming
-                        if hitTarget then
-                            if not self.config.AIM_REQUIRE_LOS or #obstructions == 0 then
-                                bestTarget = { player = player, obstructions = obstructions, dist = screenDist }
-                                bestScreenDist = screenDist
-                            end
-                        end
-                    end
-                end
-            end
-        end
-    end
-
-    if bestTarget then
-        bus.ViewLines.ValidTarget[bestTarget.player] = true
-        if bus.AimTools then bus.AimTools.HasTarget = true end
-
-        if self.config.AIM_XRAY_ENABLED and #bestTarget.obstructions > 0 then
-            local targetChar = bestTarget.player.Character
-            local targetPos = targetChar.Head.Position
-            local distance = (targetPos - camPos).Magnitude
-            
-            if distance <= self.config.XRAY_MAX_DISTANCE then
-                local boxSize = Vector3.new(self.config.XRAY_THICKNESS, self.config.XRAY_THICKNESS, distance)
-                local boxCFrame = CFrame.lookAt(camPos, targetPos) * CFrame.new(0, 0, -distance / 2)
-                
-                local overlapParams = OverlapParams.new()
-                overlapParams.FilterType, overlapParams.FilterDescendantsInstances = Enum.RaycastFilterType.Exclude, { myChar, targetChar }
-                
-                for _, part in ipairs(workspace:GetPartBoundsInBox(boxCFrame, boxSize, overlapParams)) do
-                    local model = part:FindFirstAncestorOfClass("Model")
-                    if not (model and model:FindFirstChildOfClass("Humanoid")) then
-                        local isClosest = (part.Position - targetPos).Magnitude < 15
-                        local transp = isClosest and self.config.XRAY_TARGET_TRANSPARENCY or self.config.XRAY_PREV_TRANSPARENCY
-                        self:_fadeModel(part, transp, true)
-                    end
-                end
-            end
-        end
-    end
-end
-
-function AimTools:update()
-    local cam = workspace.CurrentCamera
-    if not cam then return end
-    self:_resetParts()
-    local ok1, err1 = pcall(function() self:_updateNoclip(cam) end)
-    local ok2, err2 = pcall(function() self:_updateAim(cam) end)
-    if not ok1 then warn("[AimTools] Noclip Error: " .. tostring(err1)) end
-    if not ok2 then warn("[AimTools] Aim Error: " .. tostring(err2)) end
-end
-
-function AimTools:start()
-    if self._running then return end
-    self._running = true
-    self:_track(RunService.RenderStepped:Connect(function()
-        if not self._running then return end
-        local cfg = self.config
-        if cfg.UPDATE_INTERVAL > 0 then
-            local now = os.clock()
-            if now - self._lastUpdate < cfg.UPDATE_INTERVAL then return end
-            self._lastUpdate = now
-        end
-        self:update()
-    end))
-end
-
-function AimTools:stop()
-    self._running = false
-    for i = #self._connections, 1, -1 do self._connections[i]:Disconnect(); self._connections[i] = nil end
-    self._connections = {}
-    self:_resetParts()
-    for part, data in pairs(self._partCache) do
-        if part and part.Parent then part.LocalTransparencyModifier = data.Transparency end
-        if data.Wireframe then data.Wireframe:Destroy() end
-    end
-    self._partCache = setmetatable({}, {__mode = "k"})
-    self._activeParts = {}
     
-    local bus = self.config._BUS
-    if bus and bus.ViewLines then table.clear(bus.ViewLines.ValidTarget) end
-    if bus and bus.AimTools then bus.AimTools.HasTarget = false end
+    local lowest = halfH
+    
+    if cfg.TEXT_ENABLED then
+        local _, ay, _, sy = self:_resolveAnchor(cfg.TEXT_POSITION, halfW, halfH, cfg.TEXT_POSITION_GAP)
+        local textY = sy + (cfg.TEXT_OFFSET_Y or 0)
+        local textH = self._textLabel.Size.Y.Offset
+        local textBottom = 0
+        if ay == 1 then textBottom = textY 
+        elseif ay == 0 then textBottom = textY + textH
+        else textBottom = textY + textH/2 end
+        if textBottom > lowest then lowest = textBottom end
+    end
+    
+    if cfg.DPS_ENABLED and self._dpsLabel.Visible then
+        local _, ay, _, sy = self:_resolveAnchor(cfg.DPS_POSITION, halfW, halfH, cfg.DPS_POSITION_GAP)
+        local dpsY = sy + (cfg.DPS_OFFSET_Y or 0)
+        local dpsH = self._dpsLabel.Size.Y.Offset
+        local dpsBottom = 0
+        if ay == 1 then dpsBottom = dpsY
+        elseif ay == 0 then dpsBottom = dpsY + dpsH
+        else dpsBottom = dpsY + dpsH/2 end
+        if dpsBottom > lowest then lowest = dpsBottom end
+    end
+    
+    return lowest
 end
 
-return AimTools
+function Healthbar:update()
+    local now = os.clock()
+    local hum = self._humanoid
+    local cfg = self.config
+
+    if not self._gui or not self._gui.Parent then
+        if self._gui then pcall(function() self._gui:Destroy() end) end
+        self:_buildUI(); self:_recomputeBaseSize()
+    end
+
+    local myChar = LocalPlayer.Character
+    if myChar and (myChar ~= self._character or not hum or not hum.Parent or hum.Health <= 0) then self:_hookCharacter(myChar); hum = self._humanoid end
+    if not hum or not hum.Parent or hum.Health <= 0 then
+        self._hud.GroupTransparency = 1
+        for _, data in pairs(self._arrows) do data.frame.Visible = false end
+        return
+    end
+
+    local hp, maxHP = hum.Health, math.max(hum.MaxHealth, 1)
+    local pct = clamp(hp / maxHP, 0, 1)
+    local mode = cfg.PROGRESSION
+    if mode == "Both" then self._bar.AnchorPoint, self._bar.Position = Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 0)
+    elseif mode == "Right" then self._bar.AnchorPoint, self._bar.Position = Vector2.new(0, 0.5), UDim2.new(0.5, -self._barWidthPx/2, 0.5, 0)
+    elseif mode == "Left" then self._bar.AnchorPoint, self._bar.Position = Vector2.new(1, 0.5), UDim2.new(0.5, self._barWidthPx/2, 0.5, 0) end
+
+    if cfg.CIRCULAR_ENABLED then
+        local N, litCount, fillColor = cfg.CIRCULAR_SEGMENTS, math.floor(cfg.CIRCULAR_SEGMENTS * pct + 0.5), self:_resolveFillColor(pct)
+        for i, seg in ipairs(self._ringSegments) do
+            if i <= litCount then seg.BackgroundColor3, seg.BackgroundTransparency = fillColor, 0
+            else seg.BackgroundColor3, seg.BackgroundTransparency = cfg.CIRCULAR_UNFILLED_COLOR, cfg.CIRCULAR_UNFILLED_TRANSPARENCY end
+        end
+    else
+        self._bar.Size = UDim2.fromOffset(self._barWidthPx * pct, self._barHeightPx)
+        local fillColor = self:_resolveFillColor(pct)
+        self._bar.BackgroundColor3, self._stroke.Color = fillColor, self:_resolveBorderColor(pct, fillColor)
+    end
+
+    if cfg.TEXT_ENABLED then
+        local tl = self._textLabel
+        tl.Visible, tl.Text = true, self:_formatText(hp, maxHP, pct)
+        local textC = self:_resolveTextColor(pct)
+        tl.TextColor3 = textC
+        local strokeC = cfg.TEXT_STROKE_COLOR_AUTO and textC or cfg.TEXT_STROKE_COLOR
+        if self._textUIStroke then self._textUIStroke.Color = strokeC else tl.TextStrokeColor3 = strokeC end
+    else self._textLabel.Visible = false end
+
+    if cfg.DPS_ENABLED then
+        local rate = self:_computeRate(now)
+        local rounded = math.floor(math.abs(rate) * 10 + 0.5) / 10
+        if rounded < cfg.DPS_THRESHOLD then self._dpsLabel.Visible = false
+        else
+            self._dpsLabel.Visible = true
+            if rate < 0 then self._dpsLabel.Text, self._dpsLabel.TextColor3 = string.format("%.1f DPS", rounded), cfg.DPS_DAMAGE_COLOR
+            else self._dpsLabel.Text, self._dpsLabel.TextColor3 = string.format("%.1f HPS", rounded), cfg.DPS_HEAL_COLOR end
+        end
+    else self._dpsLabel.Visible = false end
+
+    -- UPDATED: Dynamic Target Acquired positioning
+    if self._targetLabel then
+        local hasTarget = false
+        if cfg._BUS and cfg._BUS.AimTools then hasTarget = cfg._BUS.AimTools.HasTarget end
+        if not hasTarget and cfg._BUS and cfg._BUS.ViewLines and cfg._BUS.ViewLines.ValidTarget then
+            for _, v in pairs(cfg._BUS.ViewLines.ValidTarget) do if v then hasTarget = true; break end end
+        end
+        self._targetLabel.Visible = cfg.TARGET_ENABLED and hasTarget
+        
+        if self._targetLabel.Visible then
+            local lowestY = self:_getStackBottom()
+            self._targetLabel.Position = UDim2.new(0.5, 0, 0.5, lowestY + cfg.TARGET_OFFSET_Y)
+            self._targetLabel.Text = cfg.TARGET_TEXT
+            self._targetLabel.TextColor3 = cfg.TARGET_COLOR
+        end
+    end
+
+    self:_updateArrows(now)
+
+    local finalHudAlpha
+    if cfg.ALWAYS_VISIBLE then finalHudAlpha = cfg.ALWAYS_VISIBLE_ALPHA
+    elseif cfg.OPACITY_ENABLED then
+        local overrideAlwaysOn = cfg.OPACITY_ALWAYS_VISIBLE_BELOW_ENABLED and pct < (cfg.OPACITY_ALWAYS_VISIBLE_BELOW_PCT or 0.33)
+        local targetAlpha
+        if overrideAlwaysOn then targetAlpha = cfg.OPACITY_MIN
+        elseif pct >= 0.999 then
+            if not self._lastFullHPTime then self._lastFullHPTime = now end
+            targetAlpha = (now - self._lastFullHPTime > cfg.OPACITY_FULL_HP_DELAY) and cfg.OPACITY_FULL_HP_TRANSPARENCY or cfg.OPACITY_MIN
+        else
+            self._lastFullHPTime = nil
+            local idle = now - self._lastChangeTime
+            if idle < cfg.OPACITY_IDLE_FADE_START then targetAlpha = cfg.OPACITY_MIN
+            else
+                local span = math.max(cfg.OPACITY_IDLE_FADE_END - cfg.OPACITY_IDLE_FADE_START, 1e-3)
+                targetAlpha = lerp(cfg.OPACITY_MIN, cfg.OPACITY_MAX_IDLE_FADE, clamp((idle - cfg.OPACITY_IDLE_FADE_START) / span, 0, 1))
+            end
+        end
+        local dt, rate = self._lastDt or (1/60), (targetAlpha < self._currentAlpha) and cfg.OPACITY_FADE_IN_RATE or cfg.OPACITY_FADE_OUT_RATE
+        self._currentAlpha = self._currentAlpha + (targetAlpha - self._currentAlpha) * math.min(dt * rate, 1)
+        finalHudAlpha = clamp(self._currentAlpha, 0, 1)
+    else finalHudAlpha = 0 end
+
+    if self._pulseStart then
+        local elapsed = now - self._pulseStart
+        if self._pulsePhase == "in" then
+            local t = clamp(elapsed / self._pulseInDur, 0, 1)
+            self._pulseValue = lerp(1.0, self._pulseTarget, t)
+            if t >= 1 then self._pulsePhase, self._pulseStart = "out", now end
+        else
+            local t = clamp(elapsed / self._pulseOutDur, 0, 1)
+            self._pulseValue = lerp(self._pulseTarget, 1.0, t)
+            if t >= 1 then self._pulseValue, self._pulseStart = 1.0, nil end
+        end
+    end
+
+    local lowHpScale = self:_computeLowHpScale(pct)
+    local combinedScale = lowHpScale * self._pulseValue
+    if self._uiScale then self._uiScale.Scale = combinedScale end
+    local counter = (cfg.LOWHP_SCALE_AFFECTS_TEXT == false) and (1 / math.max(combinedScale, 1e-3)) or 1
+    if self._textCounterScale then self._textCounterScale.Scale = counter end
+    if self._dpsCounterScale then self._dpsCounterScale.Scale = counter end
+    self._hud.GroupTransparency = finalHudAlpha
+end
