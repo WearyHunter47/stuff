@@ -359,7 +359,7 @@ function ESP:_updatePlayer(player, now)
     local obj = self:_createObject(player)
     local threatState, vis = self:_getThreatState(player)
     
-    local isAimConfirmed = cfg._BUS and cfg._BUS.ViewLines and cfg._BUS.ViewLines.ValidTarget[player] == true
+    local isAimConfirmed = cfg._BUS and cfg._BUS.AimTools and cfg._BUS.AimTools.TargetPlayer == player
     local targetPartName = cfg._BUS and cfg._BUS.AimTools and cfg._BUS.AimTools.TargetPartReal
 
     if threatState == "aiming" and obj.threatState ~= "aiming" and cfg.FLASH_ENABLED then obj.flashStart = now end
