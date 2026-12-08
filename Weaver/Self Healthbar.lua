@@ -1,4 +1,4 @@
---[[ //Healthbar V2.3 — Weaver Module\\ ]]
+--[[ //Healthbar V2.4 — Weaver Module\\ ]]
 local Players          = game:GetService("Players")
 local RunService       = game:GetService("RunService")
 local TweenService     = game:GetService("TweenService")
@@ -138,8 +138,9 @@ function Healthbar:_buildUI()
     local dpsCounter = Instance.new("UIScale"); dpsCounter.Scale, dpsCounter.Parent = 1, dpsLabel
     self._dpsCounterScale = dpsCounter
 
+    -- TARGET LABEL (Parented to root, outside the HUD clipping mask)
     local targetLabel = Instance.new("TextLabel")
-    targetLabel.Name, targetLabel.BackgroundTransparency, targetLabel.AnchorPoint, targetLabel.Position, targetLabel.Size, targetLabel.Font, targetLabel.TextSize, targetLabel.TextColor3, targetLabel.TextStrokeTransparency, targetLabel.TextStrokeColor3, targetLabel.Text, targetLabel.Visible, targetLabel.Parent = "Target", 1, Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0.5, self._barHeightPx/2 + cfg.DPS_POSITION_GAP + cfg.TARGET_OFFSET_Y), UDim2.fromOffset(220, 14), Enum.Font.GothamBold, cfg.TARGET_SIZE, cfg.TARGET_COLOR, 0.5, Color3.fromRGB(0,0,0), cfg.TARGET_TEXT, false, hud
+    targetLabel.Name, targetLabel.BackgroundTransparency, targetLabel.AnchorPoint, targetLabel.Position, targetLabel.Size, targetLabel.Font, targetLabel.TextSize, targetLabel.TextColor3, targetLabel.TextStrokeTransparency, targetLabel.TextStrokeColor3, targetLabel.Text, targetLabel.Visible, targetLabel.Parent = "Target", 1, Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0.5, 0), UDim2.fromOffset(220, 14), Enum.Font.GothamBold, cfg.TARGET_SIZE, cfg.TARGET_COLOR, 0.5, Color3.fromRGB(0,0,0), cfg.TARGET_TEXT, false, root
     targetLabel.ZIndex = 10
     self._targetLabel = targetLabel
 
@@ -514,23 +515,6 @@ function Healthbar:update()
         for _, v in pairs(cfg._BUS.ViewLines.ValidTarget) do if v then hasTarget = true; break end end
     end
 
-    if self._targetLabel then
-        self._targetLabel.Visible = cfg.TARGET_ENABLED and hasTarget
-        
-        if self._targetLabel.Visible then
-            local lowestY = self:_getStackBottom()
-            self._targetLabel.Position = UDim2.new(0.5, 0, 0.5, lowestY + cfg.TARGET_OFFSET_Y)
-            
-            local targetPart = cfg._BUS.AimTools and cfg._BUS.AimTools.TargetPart
-            local partStr = targetPart and ("[" .. targetPart .. "] ") or ""
-            
-            self._targetLabel.Text = partStr .. cfg.TARGET_TEXT
-            self._targetLabel.TextColor3 = cfg.TARGET_COLOR
-        end
-    end
-
-    self:_updateArrows(now)
-
     -- DYNAMIC OPACITY
     local finalHudAlpha
     if cfg.ALWAYS_VISIBLE then finalHudAlpha = cfg.ALWAYS_VISIBLE_ALPHA
@@ -566,6 +550,28 @@ function Healthbar:update()
         finalHudAlpha = 0 
     end
 
+    self._hud.GroupTransparency = finalHudAlpha
+
+    -- UPDATE TARGET LABEL (Using finalHudAlpha for opacity)
+    if self._targetLabel then
+        self._targetLabel.Visible = cfg.TARGET_ENABLED and hasTarget
+        
+        if self._targetLabel.Visible then
+            local lowestY = self:_getStackBottom()
+            self._targetLabel.Position = UDim2.new(0.5, 0, 0.5, lowestY + cfg.TARGET_OFFSET_Y)
+            
+            local targetPart = cfg._BUS.AimTools and cfg._BUS.AimTools.TargetPart
+            local partStr = targetPart and ("[" .. targetPart .. "] ") or ""
+            
+            self._targetLabel.Text = partStr .. cfg.TARGET_TEXT
+            self._targetLabel.TextColor3 = cfg.TARGET_COLOR
+            self._targetLabel.TextTransparency = finalHudAlpha
+            self._targetLabel.TextStrokeTransparency = math.min(1, finalHudAlpha + 0.5)
+        end
+    end
+
+    self:_updateArrows(now)
+
     if self._pulseStart then
         local elapsed = now - self._pulseStart
         if self._pulsePhase == "in" then
@@ -585,7 +591,6 @@ function Healthbar:update()
     local counter = (cfg.LOWHP_SCALE_AFFECTS_TEXT == false) and (1 / math.max(combinedScale, 1e-3)) or 1
     if self._textCounterScale then self._textCounterScale.Scale = counter end
     if self._dpsCounterScale then self._dpsCounterScale.Scale = counter end
-    self._hud.GroupTransparency = finalHudAlpha
 end
 
 function Healthbar:_tick()
