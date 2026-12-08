@@ -339,21 +339,40 @@ function ESP:_updatePlayer(player, now)
     if threatState ~= "aiming" then obj.flashStart = nil end
     obj.threatState = threatState
 
-    local hlTransp
-    if obj.flashStart and threatState == "aiming" then
-        local elapsed = now - obj.flashStart
-        if elapsed < cfg.FLASH_DURATION then hlTransp = self:_computeFlashTransparency(elapsed)
-        else obj.flashStart, hlTransp = nil, cfg.HL_AIMING_TRANSPARENCY end
-    else
-        if threatState == "none" then hlTransp = cfg.HL_NONE_TRANSPARENCY
-        elseif threatState == "seen" then hlTransp = cfg.HL_SEEN_TRANSPARENCY
-        else hlTransp = cfg.HL_AIMING_TRANSPARENCY end
+    -- 1. Determine Base Transparencies
+    local fillTransp, outlineTransp
+    if threatState == "none" then
+        fillTransp = cfg.HL_FILL_NONE
+        outlineTransp = cfg.HL_OUTLINE_DYNAMIC and cfg.HL_OUTLINE_NONE or cfg.HL_OUTLINE_NONE
+    elseif threatState == "seen" then
+        fillTransp = cfg.HL_FILL_SEEN
+        outlineTransp = cfg.HL_OUTLINE_DYNAMIC and cfg.HL_OUTLINE_SEEN or cfg.HL_OUTLINE_NONE
+    else -- aiming
+        fillTransp = cfg.HL_FILL_AIMING
+        outlineTransp = cfg.HL_OUTLINE_DYNAMIC and cfg.HL_OUTLINE_AIMING or cfg.HL_OUTLINE_NONE
     end
 
+    -- 2. Apply Flash (overrides both temporarily if aiming)
+    if obj.flashStart then
+        local elapsed = now - obj.flashStart
+        if elapsed < cfg.FLASH_DURATION then
+            local flashTransp = self:_computeFlashTransparency(elapsed)
+            fillTransp = flashTransp
+            outlineTransp = flashTransp
+        else
+            obj.flashStart = nil
+            fillTransp = cfg.HL_FILL_AIMING
+            outlineTransp = cfg.HL_OUTLINE_DYNAMIC and cfg.HL_OUTLINE_AIMING or cfg.HL_OUTLINE_NONE
+        end
+    end
+
+    -- 3. Apply to Highlight
     local nameColor = self:_getNameColor(player)
     obj.highlight.Adornee, obj.highlight.Enabled = char, true
     obj.highlight.FillColor, obj.highlight.OutlineColor = nameColor, nameColor
-    obj.highlight.FillTransparency, obj.highlight.OutlineTransparency = hlTransp, hlTransp
+    
+    obj.highlight.FillTransparency    = cfg.HL_FILL_ENABLED and fillTransp or 1
+    obj.highlight.OutlineTransparency = cfg.HL_OUTLINE_ENABLED and outlineTransp or 1
 
     local scale = self:_computeScreenScale(char, root)
     local ntAlpha, ntSize
