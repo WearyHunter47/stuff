@@ -449,42 +449,6 @@ function Healthbar:_getStackBottom()
     return lowest
 end
 
-function Healthbar:_getStackBottom()
-    local cfg = self.config
-    local halfW, halfH
-    if cfg.CIRCULAR_ENABLED then
-        halfW, halfH = cfg.CIRCULAR_RADIUS, cfg.CIRCULAR_RADIUS
-    else
-        halfW, halfH = self._barWidthPx/2, self._barHeightPx/2
-    end
-    
-    local lowest = halfH
-    
-    if cfg.TEXT_ENABLED then
-        local _, ay, _, sy = self:_resolveAnchor(cfg.TEXT_POSITION, halfW, halfH, cfg.TEXT_POSITION_GAP)
-        local textY = sy + (cfg.TEXT_OFFSET_Y or 0)
-        local textH = self._textLabel.Size.Y.Offset
-        local textBottom = 0
-        if ay == 1 then textBottom = textY 
-        elseif ay == 0 then textBottom = textY + textH
-        else textBottom = textY + textH/2 end
-        if textBottom > lowest then lowest = textBottom end
-    end
-    
-    if cfg.DPS_ENABLED and self._dpsLabel.Visible then
-        local _, ay, _, sy = self:_resolveAnchor(cfg.DPS_POSITION, halfW, halfH, cfg.DPS_POSITION_GAP)
-        local dpsY = sy + (cfg.DPS_OFFSET_Y or 0)
-        local dpsH = self._dpsLabel.Size.Y.Offset
-        local dpsBottom = 0
-        if ay == 1 then dpsBottom = dpsY
-        elseif ay == 0 then dpsBottom = dpsY + dpsH
-        else dpsBottom = dpsY + dpsH/2 end
-        if dpsBottom > lowest then lowest = dpsBottom end
-    end
-    
-    return lowest
-end
-
 function Healthbar:update()
     local now = os.clock()
     local hum = self._humanoid
