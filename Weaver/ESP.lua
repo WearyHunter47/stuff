@@ -1,4 +1,4 @@
---[[ //ESP V2.5 — Weaver Module\\ ]]
+--[[ //ESP V2.6 — Weaver Module\\ ]]
 local Players          = game:GetService("Players")
 local RunService       = game:GetService("RunService")
 local CoreGui          = game:GetService("CoreGui")
@@ -50,7 +50,7 @@ local DEFAULTS = {
     NT_ALPHA_BASE   = 0.6,
     NT_ALPHA_SIGHT  = 0.3,
     NT_ALPHA_LOOK   = 0.0,
-    NT_ALPHA_AIM_CONFIRMATION = 0.8,
+    NT_ALPHA_AIM_CONFIRMATION = 0.0,
     NT_SIZE_BASE    = 11,
     NT_SIZE_SIGHT   = 14,
     NT_SIZE_LOOK    = 18,
@@ -223,9 +223,13 @@ function ESP:_createObject(player)
     local highlight = Instance.new("Highlight")
     highlight.DepthMode, highlight.Enabled, highlight.Parent = Enum.HighlightDepthMode.AlwaysOnTop, false, CoreGui
 
-    local targetHighlight = Instance.new("Highlight")
-    targetHighlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-    targetHighlight.Enabled = false
+    -- CHANGED: TargetHighlight is now a BoxHandleAdornment to prevent engine glitches
+    local targetHighlight = Instance.new("BoxHandleAdornment")
+    targetHighlight.Name = "TargetLimbHighlight"
+    targetHighlight.AlwaysOnTop = true
+    targetHighlight.ZIndex = 5
+    targetHighlight.Transparency = 0.4
+    targetHighlight.Visible = false
     targetHighlight.Parent = CoreGui
 
     local bbTop = Instance.new("BillboardGui")
@@ -393,25 +397,26 @@ function ESP:_updatePlayer(player, now)
     obj.highlight.FillTransparency    = cfg.HL_FILL_ENABLED and fillTransp or 1
     obj.highlight.OutlineTransparency = cfg.HL_OUTLINE_ENABLED and outlineTransp or 1
 
-    -- Target Part Highlight
+    -- Target Part Highlight (Using BoxHandleAdornment)
     if cfg.TARGET_HIGHLIGHT_ENABLED and isAimConfirmed and targetPartName then
         local partToHighlight = char:FindFirstChild(targetPartName)
         if partToHighlight and partToHighlight:IsA("BasePart") then
             obj.targetHighlight.Adornee = partToHighlight
-            obj.targetHighlight.Enabled = true
+            obj.targetHighlight.Size = partToHighlight.Size
+            obj.targetHighlight.Visible = true
             
             local thColor
             if cfg.TARGET_HIGHLIGHT_COLOR_MODE == "Team" then thColor = getTeamColor(player) or nameColor
             elseif cfg.TARGET_HIGHLIGHT_COLOR_MODE == "Health" then thColor = healthGradient(self:_getHealth(char) / math.max(self:_getMaxHealth(char), 1))
             else thColor = cfg.TARGET_HIGHLIGHT_FIXED_COLOR end
             
-            obj.targetHighlight.FillColor, obj.targetHighlight.OutlineColor = thColor, thColor
-            obj.targetHighlight.FillTransparency, obj.targetHighlight.OutlineTransparency = 0.2, 0.0
+            obj.targetHighlight.Color3 = thColor
+            obj.targetHighlight.Transparency = 0.4
         else
-            obj.targetHighlight.Enabled = false
+            obj.targetHighlight.Visible = false
         end
     else
-        obj.targetHighlight.Enabled = false
+        obj.targetHighlight.Visible = false
     end
 
     local scale = self:_computeScreenScale(char, root)
@@ -421,9 +426,10 @@ function ESP:_updatePlayer(player, now)
     else ntAlpha, ntSize = cfg.NT_ALPHA_BASE, cfg.NT_SIZE_BASE end
 
     local cf = self:_centerFactor(root.Position)
-    if cf > 0 then
-        local targetFadeAlpha = isAimConfirmed and cfg.NT_ALPHA_AIM_CONFIRMATION or cfg.CENTER_MAX_ALPHA
-        ntAlpha = ntAlpha + (targetFadeAlpha - ntAlpha) * cf
+    if isAimConfirmed then
+        ntAlpha = cfg.NT_ALPHA_AIM_CONFIRMATION
+    elseif cf > 0 then
+        ntAlpha = ntAlpha + (cfg.CENTER_MAX_ALPHA - ntAlpha) * cf
     end
 
     local hbAlpha = threatState == "aiming" and cfg.HB_ALPHA_LOOK or (threatState == "seen" and cfg.HB_ALPHA_SIGHT or cfg.HB_ALPHA_BASE)
@@ -497,7 +503,7 @@ function ESP:update()
     if not cfg.ESPEnabled then
         for _, obj in pairs(self._objects) do
             if obj.highlight then obj.highlight.Enabled = false end
-            if obj.targetHighlight then obj.targetHighlight.Enabled = false end
+            if obj.targetHighlight then obj.targetHighlight.Visible = false end
             if obj.bbTop then obj.bbTop.Enabled = false end
             if obj.bbBottom then obj.bbBottom.Enabled = false end
             if obj.hbBillboard then obj.hbBillboard.Enabled = false end
