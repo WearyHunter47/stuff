@@ -135,7 +135,7 @@ function AimTools:_updateAim(cam)
     local bus = self.config._BUS
     if not bus or not bus.ViewLines then return end
     table.clear(bus.ViewLines.ValidTarget)
-    if bus.AimTools then bus.AimTools.HasTarget = false; bus.AimTools.TargetPart = nil; bus.AimTools.TargetPartReal = nil end
+    if bus.AimTools then bus.AimTools.HasTarget = false; bus.AimTools.TargetPart = nil; bus.AimTools.TargetPartReal = nil; bus.AimTools.TargetPlayer = nil end
 
     if not self.config.AIM_CONFIRMATION_ENABLED then return end
     local myChar = LocalPlayer.Character
@@ -193,15 +193,18 @@ function AimTools:_updateAim(cam)
     end
 
     if bestTarget then
+        if bus.AimTools then 
+            bus.AimTools.TargetPlayer = bestTarget.player
+            bus.AimTools.TargetPart = PART_MAP[bestTarget.partName] or string.upper(bestTarget.partName)
+            bus.AimTools.TargetPartReal = bestTarget.partName
+        end
+
         local isValidForTargeting = not self.config.AIM_REQUIRE_LOS or #bestTarget.obstructions == 0
         
+        -- ONLY set HasTarget (which controls the "Target Acquired" text) if they pass LOS
         if isValidForTargeting then
             bus.ViewLines.ValidTarget[bestTarget.player] = true
-            if bus.AimTools then 
-                bus.AimTools.HasTarget = true 
-                bus.AimTools.TargetPart = PART_MAP[bestTarget.partName] or string.upper(bestTarget.partName)
-                bus.AimTools.TargetPartReal = bestTarget.partName
-            end
+            if bus.AimTools then bus.AimTools.HasTarget = true end
         end
 
         if self.config.AIM_XRAY_ENABLED and #bestTarget.obstructions > 0 then
