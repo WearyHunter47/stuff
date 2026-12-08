@@ -1,4 +1,4 @@
---[[ //AimTools V2.6 — Weaver Module\\ ]]
+--[[ //AimTools V2.7 — Weaver Module\\ ]]
 local Players          = game:GetService("Players")
 local RunService       = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -135,16 +135,19 @@ function AimTools:_updateAim(cam)
     local bus = self.config._BUS
     if not bus or not bus.ViewLines then return end
     table.clear(bus.ViewLines.ValidTarget)
-    if bus.AimTools then bus.AimTools.HasTarget = false; bus.AimTools.TargetPart = nil; bus.AimTools.TargetPartReal = nil; bus.AimTools.TargetPlayer = nil end
+    if bus.AimTools then 
+        bus.AimTools.HasTarget = false
+        bus.AimTools.TargetPart = nil
+        bus.AimTools.TargetPartReal = nil
+        bus.AimTools.TargetPlayer = nil 
+    end
 
     if not self.config.AIM_CONFIRMATION_ENABLED then return end
     local myChar = LocalPlayer.Character
     if not myChar then return end
 
     local mousePos, camPos = UserInputService:GetMouseLocation(), cam.CFrame.Position
-    local params = RaycastParams.new()
-    params.FilterType, params.FilterDescendantsInstances, params.RespectCanCollide, params.IgnoreWater = Enum.RaycastFilterType.Exclude, { myChar }, not self.config.IGNORE_NO_COLLISION, true
-
+    
     local bestTarget, bestScreenDist = nil, self.config.AIM_CURSOR_RADIUS
 
     for _, player in ipairs(Players:GetPlayers()) do
@@ -160,11 +163,16 @@ function AimTools:_updateAim(cam)
                             if onScreen then
                                 local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - mousePos).Magnitude
                                 if screenDist <= bestScreenDist then
+                                    
+                                    -- Create fresh params for THIS specific part to prevent filtering leaks
+                                    local partParams = RaycastParams.new()
+                                    partParams.FilterType, partParams.FilterDescendantsInstances, partParams.RespectCanCollide, partParams.IgnoreWater = Enum.RaycastFilterType.Exclude, { myChar }, not self.config.IGNORE_NO_COLLISION, true
+
                                     local rayOrigin, rayDir, remaining = camPos, (part.Position - camPos).Unit, self.config.AIM_RANGE
                                     local obstructions, hitTarget = {}, false
 
                                     for i = 1, self.config.AIM_MAX_PENETRATIONS do
-                                        local hit = workspace:Raycast(rayOrigin, rayDir * remaining, params)
+                                        local hit = workspace:Raycast(rayOrigin, rayDir * remaining, partParams)
                                         if not hit then break end
                                         remaining = remaining - hit.Distance
                                         local hitPart = hit.Instance
@@ -173,15 +181,14 @@ function AimTools:_updateAim(cam)
                                         local model = hitPart:FindFirstAncestorOfClass("Model")
                                         if not (model and model:FindFirstChildOfClass("Humanoid")) then table.insert(obstructions, hitPart) end
                                         
-                                        table.insert(params.FilterDescendantsInstances, hitPart)
+                                        table.insert(partParams.FilterDescendantsInstances, hitPart)
                                         rayOrigin = hit.Position + rayDir * 0.1
                                     end
 
                                     if hitTarget then
-                                        if not self.config.AIM_REQUIRE_LOS or #obstructions == 0 or self.config.AIM_XRAY_ENABLED then
-                                            bestTarget = { player = player, obstructions = obstructions, dist = screenDist, hitPos = part.Position, partName = partName }
-                                            bestScreenDist = screenDist
-                                        end
+                                        -- Save the target regardless of walls so ESP can show the nametag
+                                        bestTarget = { player = player, obstructions = obstructions, dist = screenDist, hitPos = part.Position, partName = partName }
+                                        bestScreenDist = screenDist
                                     end
                                 end
                             end
@@ -193,20 +200,21 @@ function AimTools:_updateAim(cam)
     end
 
     if bestTarget then
+        -- Broadcast the visual target to the ESP (ignores walls)
         if bus.AimTools then 
             bus.AimTools.TargetPlayer = bestTarget.player
             bus.AimTools.TargetPart = PART_MAP[bestTarget.partName] or string.upper(bestTarget.partName)
             bus.AimTools.TargetPartReal = bestTarget.partName
         end
 
+        -- Only confirm the target (Text + ValidTarget flag) if they pass LOS
         local isValidForTargeting = not self.config.AIM_REQUIRE_LOS or #bestTarget.obstructions == 0
-        
-        -- ONLY set HasTarget (which controls the "Target Acquired" text) if they pass LOS
         if isValidForTargeting then
             bus.ViewLines.ValidTarget[bestTarget.player] = true
             if bus.AimTools then bus.AimTools.HasTarget = true end
         end
 
+        -- Draw the X-Ray
         if self.config.AIM_XRAY_ENABLED and #bestTarget.obstructions > 0 then
             local targetChar = bestTarget.player.Character
             local targetPos = bestTarget.hitPos
@@ -271,7 +279,12 @@ function AimTools:stop()
     
     local bus = self.config._BUS
     if bus and bus.ViewLines then table.clear(bus.ViewLines.ValidTarget) end
-    if bus and bus.AimTools then bus.AimTools.HasTarget = false; bus.AimTools.TargetPart = nil; bus.AimTools.TargetPartReal = nil end
+    if bus and bus.AimTools then 
+        bus.AimTools.HasTarget = false
+        bus.AimTools.TargetPlayer = nil
+        bus.AimTools.TargetPart = nil
+        bus.AimTools.TargetPartReal = nil
+    end
 end
 
 return AimTools
