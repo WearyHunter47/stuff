@@ -1,4 +1,4 @@
---[[ //AimTools V2.5 — Weaver Module\\ ]]
+--[[ //AimTools V2.6 — Weaver Module\\ ]]
 local Players          = game:GetService("Players")
 local RunService       = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -121,11 +121,9 @@ function AimTools:_updateNoclip(cam)
     rayParams.FilterType = Enum.RaycastFilterType.Exclude
     rayParams.FilterDescendantsInstances = { myChar }
 
-    -- 1. Radius around camera (for 1st person)
     local camParts = workspace:GetPartBoundsInRadius(cam.CFrame.Position, self.config.NOCLIP_RADIUS, overlapParams)
     for _, p in ipairs(camParts) do self:_fadeModel(p, self.config.NOCLIP_TRANSPARENCY, false) end
 
-    -- 2. Raycast from camera to character (fixes clipping in 3rd person)
     local dir = myRoot.Position - cam.CFrame.Position
     local ray = workspace:Raycast(cam.CFrame.Position, dir, rayParams)
     if ray and ray.Instance then
@@ -137,7 +135,7 @@ function AimTools:_updateAim(cam)
     local bus = self.config._BUS
     if not bus or not bus.ViewLines then return end
     table.clear(bus.ViewLines.ValidTarget)
-    if bus.AimTools then bus.AimTools.HasTarget = false; bus.AimTools.TargetPart = nil end
+    if bus.AimTools then bus.AimTools.HasTarget = false; bus.AimTools.TargetPart = nil; bus.AimTools.TargetPartReal = nil end
 
     if not self.config.AIM_CONFIRMATION_ENABLED then return end
     local myChar = LocalPlayer.Character
@@ -202,6 +200,7 @@ function AimTools:_updateAim(cam)
             if bus.AimTools then 
                 bus.AimTools.HasTarget = true 
                 bus.AimTools.TargetPart = PART_MAP[bestTarget.partName] or string.upper(bestTarget.partName)
+                bus.AimTools.TargetPartReal = bestTarget.partName
             end
         end
 
@@ -269,7 +268,7 @@ function AimTools:stop()
     
     local bus = self.config._BUS
     if bus and bus.ViewLines then table.clear(bus.ViewLines.ValidTarget) end
-    if bus and bus.AimTools then bus.AimTools.HasTarget = false; bus.AimTools.TargetPart = nil end
+    if bus and bus.AimTools then bus.AimTools.HasTarget = false; bus.AimTools.TargetPart = nil; bus.AimTools.TargetPartReal = nil end
 end
 
 return AimTools
