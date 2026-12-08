@@ -1,4 +1,4 @@
---[[ //AimTools V2.1 — Weaver Module\\ ]]
+--[[ //AimTools V2.2 — Weaver Module\\ ]]
 local Players          = game:GetService("Players")
 local RunService       = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -16,7 +16,8 @@ local DEFAULTS = {
     AIM_CONFIRMATION_ENABLED = false,
     AIM_RANGE                = 1000,
     AIM_MAX_PENETRATIONS     = 15,
-    AIM_CURSOR_RADIUS        = 80,
+    AIM_CURSOR_RADIUS        = 40,   -- Lowered for precision
+    AIM_REQUIRE_LOS          = true, -- NEW: Stops confirming through walls
     IGNORE_NO_COLLISION      = true,
     AIM_XRAY_ENABLED         = false,
     XRAY_MAX_DISTANCE        = 300,
@@ -153,7 +154,13 @@ function AimTools:_updateAim(cam)
                             rayOrigin = hit.Position + rayDir * 0.1
                         end
 
-                        if hitTarget then bestTarget = { player = player, obstructions = obstructions, dist = screenDist }; bestScreenDist = screenDist end
+                        -- NEW: Check LOS requirement before confirming
+                        if hitTarget then
+                            if not self.config.AIM_REQUIRE_LOS or #obstructions == 0 then
+                                bestTarget = { player = player, obstructions = obstructions, dist = screenDist }
+                                bestScreenDist = screenDist
+                            end
+                        end
                     end
                 end
             end
