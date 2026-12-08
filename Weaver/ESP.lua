@@ -1,4 +1,4 @@
---[[ //ESP V2.3 — Weaver Module\\ ]]
+--[[ //ESP V2.4 — Weaver Module\\ ]]
 local Players          = game:GetService("Players")
 local RunService       = game:GetService("RunService")
 local CoreGui          = game:GetService("CoreGui")
@@ -20,23 +20,38 @@ local DEFAULTS = {
     ESP_BOTTOM_OFFSET   = Vector3.new(0, -3, 0), 
     ESP_NAME_WIDTH      = 120,
     ESP_USE_RICHTEXT    = true,
-    ESPUseTeamColor = true,
-    ESPFriendColor  = true,
-    ESPWhitelist    = {},
-    ESPBlacklist    = {},
+    ESPUseTeamColor     = true,
+    ESPFriendColor      = true,
+    ESPWhitelist        = {},
+    ESPBlacklist        = {},
     INTEGRATION_ENABLED = true,
     SIGHT_THRESHOLD     = 0.1,
-    HL_NONE_TRANSPARENCY   = 0.9,
-    HL_SEEN_TRANSPARENCY   = 0.5,
-    HL_AIMING_TRANSPARENCY = 0.5,
+    
+    HL_FILL_ENABLED        = true,
+    HL_OUTLINE_ENABLED     = true,
+    HL_FILL_NONE           = 0.9,
+    HL_FILL_SEEN           = 0.5,
+    HL_FILL_AIMING         = 0.5,
+    HL_OUTLINE_DYNAMIC     = true, 
+    HL_OUTLINE_NONE        = 0.9,
+    HL_OUTLINE_SEEN        = 0.5,
+    HL_OUTLINE_AIMING      = 0.5,
+
+    -- Target Part Highlight
+    TARGET_HIGHLIGHT_ENABLED = true,
+    TARGET_HIGHLIGHT_COLOR_MODE = "Fixed", -- "Fixed" | "Team" | "Health"
+    TARGET_HIGHLIGHT_FIXED_COLOR = Color3.fromRGB(255, 100, 100),
+
     FLASH_ENABLED  = true,
     FLASH_DURATION = 0.6,
     FLASH_CYCLES   = 3,
     FLASH_LOW      = 0.1,
     FLASH_HIGH     = 0.9,
+    
     NT_ALPHA_BASE   = 0.6,
     NT_ALPHA_SIGHT  = 0.3,
     NT_ALPHA_LOOK   = 0.0,
+    NT_ALPHA_AIM_CONFIRMATION = 0.8, -- Opacity when AimTools targets them
     NT_SIZE_BASE    = 11,
     NT_SIZE_SIGHT   = 14,
     NT_SIZE_LOOK    = 18,
@@ -44,17 +59,19 @@ local DEFAULTS = {
     NT_OFFSET_X     = 0,
     NT_OFFSET_Y     = -20,
     NT_LINE_SPACING = -5,
+
     ESP_SHOW_TOOL        = true,
     ESP_TOOL_FORMAT      = "Brackets",
     ESP_TOOL_COLOR_MODE  = "White",
     ESP_TOOL_FIXED_COLOR = Color3.fromRGB(255, 200, 80),
     ESP_TOOL_SIZE_DELTA  = -1,
     ESP_TOOL_BOLD        = false,
+
     HB_ENABLED        = true,
     HB_POSITION       = "Left",       
     HB_ORIENTATION    = "Vertical", 
-    HB_SCALE_WITH_DISTANCE = true, -- NEW
-    HB_DISTANCE_SCALE_MIN  = 0.3,  -- NEW
+    HB_SCALE_WITH_DISTANCE = true, 
+    HB_DISTANCE_SCALE_MIN  = 0.3,
     HB_OFFSET_X       = 0,
     HB_OFFSET_Y       = 0,
     HB_OFFSET_Z       = 0,
@@ -76,20 +93,9 @@ local DEFAULTS = {
     HB_LOWHP_FILL_BOTTOM      = Color3.fromRGB(0, 0, 0),
     HB_LOWHP_TEXT_TOP         = Color3.fromRGB(255, 120, 120),
     HB_LOWHP_TEXT_BOTTOM      = Color3.fromRGB(180, 0, 0),
-    -- Highlight Toggles
-    HL_FILL_ENABLED        = true,
-    HL_OUTLINE_ENABLED     = true,
-
-    -- Fill Transparencies
-    HL_FILL_NONE           = 0.9,
-    HL_FILL_SEEN           = 0.5,
-    HL_FILL_AIMING         = 0.5,
-
-    -- Outline Transparencies
-    HL_OUTLINE_DYNAMIC     = true, 
-    HL_OUTLINE_NONE        = 0.9,
-    HL_OUTLINE_SEEN        = 0.5,
-    HL_OUTLINE_AIMING      = 0.5,
+    HB_ALPHA_BASE  = 0.3,
+    HB_ALPHA_SIGHT = 0.15,
+    HB_ALPHA_LOOK  = 0.0,
     HB_BG_EXTRA_TRANSPARENCY     = 0.15,
     HB_NUMBER_EXTRA_TRANSPARENCY = 0.0,
     HB_SHOW_NUMBER       = false,
@@ -97,6 +103,7 @@ local DEFAULTS = {
     HB_NUMBER_SIZE       = 13,
     HB_NUMBER_COLOR      = Color3.fromRGB(255, 255, 255),
     HB_NUMBER_SHOW_MAX   = true,
+
     CENTER_OVERRIDE_ENABLED = true,
     CENTER_FALLOFF_DEGREES  = 45,
     CENTER_MAX_ALPHA        = 0.95,
@@ -217,6 +224,9 @@ function ESP:_createObject(player)
     local highlight = Instance.new("Highlight")
     highlight.DepthMode, highlight.Enabled, highlight.Parent = Enum.HighlightDepthMode.AlwaysOnTop, false, CoreGui
 
+    local targetHighlight = Instance.new("Highlight")
+    targetHighlight.DepthMode, targetHighlight.Enabled, targetHighlight.Parent = Enum.HighlightDepthMode.AlwaysOnTop, false, CoreGui
+
     local bbTop = Instance.new("BillboardGui")
     bbTop.AlwaysOnTop, bbTop.LightInfluence, bbTop.Size, bbTop.Enabled, bbTop.ClipsDescendants = true, 0, UDim2.fromOffset(100, 32), false, false
 
@@ -262,13 +272,14 @@ function ESP:_createObject(player)
         hbNum.TextColor3, hbNum.TextStrokeTransparency, hbNum.TextStrokeColor3, hbNum.Text, hbNum.Parent = cfg.HB_NUMBER_COLOR, 0.3, Color3.new(0,0,0), "", hbBillboard
     end
 
-    self._objects[player] = { highlight = highlight, bbTop = bbTop, bbBottom = bbBottom, tool = tool, name = name, sub = sub, hbBillboard = hbBillboard, hbBack = hbBack, hbFill = hbFill, hbNum = hbNum, threatState = "none", flashStart = nil }
+    self._objects[player] = { highlight = highlight, targetHighlight = targetHighlight, bbTop = bbTop, bbBottom = bbBottom, tool = tool, name = name, sub = sub, hbBillboard = hbBillboard, hbBack = hbBack, hbFill = hbFill, hbNum = hbNum, threatState = "none", flashStart = nil }
     return self._objects[player]
 end
 
 function ESP:_removeObject(player)
     local obj = self._objects[player]; if not obj then return end
     if obj.highlight then obj.highlight:Destroy() end
+    if obj.targetHighlight then obj.targetHighlight:Destroy() end
     if obj.bbTop then obj.bbTop:Destroy() end
     if obj.bbBottom then obj.bbBottom:Destroy() end
     if obj.hbBillboard then obj.hbBillboard:Destroy() end
@@ -308,17 +319,14 @@ function ESP:_applyLayout(obj, scale, threatState, ntSize, dist)
         if obj.tool.Visible then obj.tool.Position, obj.tool.Size = UDim2.fromOffset(0, y), UDim2.fromOffset(cfg.ESP_NAME_WIDTH, toolH) end
     end
 
-    -- Healthbar Geometry (handles orientation and distance scaling)
     if cfg.HB_ENABLED then
         local scaleFactor = 1
         if cfg.HB_SCALE_WITH_DISTANCE then
             local distRatio = math.clamp(dist / math.max(cfg.ESPMaxDistance, 1), 0, 1)
             scaleFactor = 1 - (1 - cfg.HB_DISTANCE_SCALE_MIN) * distRatio
         end
-        
         local hbLen = cfg.HB_LENGTH * scaleFactor
         local hbThick = cfg.HB_THICKNESS * scaleFactor
-        
         local isVert = (cfg.HB_ORIENTATION == "Vertical")
         local bW, bH = isVert and hbThick or hbLen, isVert and hbLen or hbThick
         obj.hbBillboard.Size, obj.hbBack.Size = UDim2.fromOffset(bW, bH), UDim2.fromScale(1, 1)
@@ -345,12 +353,14 @@ function ESP:_updatePlayer(player, now)
 
     local obj = self:_createObject(player)
     local threatState, vis = self:_getThreatState(player)
+    
+    local isAimConfirmed = cfg._BUS and cfg._BUS.ViewLines and cfg._BUS.ViewLines.ValidTarget[player] == true
+    local targetPartName = cfg._BUS and cfg._BUS.AimTools and cfg._BUS.AimTools.TargetPart
 
     if threatState == "aiming" and obj.threatState ~= "aiming" and cfg.FLASH_ENABLED then obj.flashStart = now end
     if threatState ~= "aiming" then obj.flashStart = nil end
     obj.threatState = threatState
 
-    -- 1. Determine Base Transparencies
     local fillTransp, outlineTransp
     if threatState == "none" then
         fillTransp = cfg.HL_FILL_NONE
@@ -358,12 +368,11 @@ function ESP:_updatePlayer(player, now)
     elseif threatState == "seen" then
         fillTransp = cfg.HL_FILL_SEEN
         outlineTransp = cfg.HL_OUTLINE_DYNAMIC and cfg.HL_OUTLINE_SEEN or cfg.HL_OUTLINE_NONE
-    else -- aiming
+    else
         fillTransp = cfg.HL_FILL_AIMING
         outlineTransp = cfg.HL_OUTLINE_DYNAMIC and cfg.HL_OUTLINE_AIMING or cfg.HL_OUTLINE_NONE
     end
 
-    -- 2. Apply Flash (overrides both temporarily if aiming)
     if obj.flashStart then
         local elapsed = now - obj.flashStart
         if elapsed < cfg.FLASH_DURATION then
@@ -377,13 +386,40 @@ function ESP:_updatePlayer(player, now)
         end
     end
 
-    -- 3. Apply to Highlight
     local nameColor = self:_getNameColor(player)
     obj.highlight.Adornee, obj.highlight.Enabled = char, true
     obj.highlight.FillColor, obj.highlight.OutlineColor = nameColor, nameColor
-    
     obj.highlight.FillTransparency    = cfg.HL_FILL_ENABLED and fillTransp or 1
     obj.highlight.OutlineTransparency = cfg.HL_OUTLINE_ENABLED and outlineTransp or 1
+
+    -- Target Part Highlight
+    if cfg.TARGET_HIGHLIGHT_ENABLED and isAimConfirmed and targetPartName then
+        local partToHighlight = nil
+        for _, p in ipairs(char:GetChildren()) do
+            if p:IsA("BasePart") then
+                local mapped = string.upper(p.Name):gsub("%s", "")
+                if mapped:find(targetPartName:gsub("%.", "")) or targetPartName:find(mapped) then
+                    partToHighlight = p; break
+                end
+            end
+        end
+        if partToHighlight then
+            obj.targetHighlight.Adornee = partToHighlight
+            obj.targetHighlight.Enabled = true
+            
+            local thColor
+            if cfg.TARGET_HIGHLIGHT_COLOR_MODE == "Team" then thColor = getTeamColor(player) or nameColor
+            elseif cfg.TARGET_HIGHLIGHT_COLOR_MODE == "Health" then thColor = healthGradient(self:_getHealth(char) / math.max(self:_getMaxHealth(char), 1))
+            else thColor = cfg.TARGET_HIGHLIGHT_FIXED_COLOR end
+            
+            obj.targetHighlight.FillColor, obj.targetHighlight.OutlineColor = thColor, thColor
+            obj.targetHighlight.FillTransparency, obj.targetHighlight.OutlineTransparency = 0.2, 0.0
+        else
+            obj.targetHighlight.Enabled = false
+        end
+    else
+        obj.targetHighlight.Enabled = false
+    end
 
     local scale = self:_computeScreenScale(char, root)
     local ntAlpha, ntSize
@@ -392,7 +428,11 @@ function ESP:_updatePlayer(player, now)
     else ntAlpha, ntSize = cfg.NT_ALPHA_BASE, cfg.NT_SIZE_BASE end
 
     local cf = self:_centerFactor(root.Position)
-    if cf > 0 then ntAlpha = ntAlpha + (cfg.CENTER_MAX_ALPHA - ntAlpha) * cf end
+    if cf > 0 then
+        -- If Aim Confirmed, use NT_ALPHA_AIM_CONFIRMATION instead of CENTER_MAX_ALPHA
+        local targetFadeAlpha = isAimConfirmed and cfg.NT_ALPHA_AIM_CONFIRMATION or cfg.CENTER_MAX_ALPHA
+        ntAlpha = ntAlpha + (targetFadeAlpha - ntAlpha) * cf
+    end
 
     local hbAlpha = threatState == "aiming" and cfg.HB_ALPHA_LOOK or (threatState == "seen" and cfg.HB_ALPHA_SIGHT or cfg.HB_ALPHA_BASE)
     local hp, maxHp = self:_getHealth(char), self:_getMaxHealth(char)
@@ -465,6 +505,7 @@ function ESP:update()
     if not cfg.ESPEnabled then
         for _, obj in pairs(self._objects) do
             if obj.highlight then obj.highlight.Enabled = false end
+            if obj.targetHighlight then obj.targetHighlight.Enabled = false end
             if obj.bbTop then obj.bbTop.Enabled = false end
             if obj.bbBottom then obj.bbBottom.Enabled = false end
             if obj.hbBillboard then obj.hbBillboard.Enabled = false end
