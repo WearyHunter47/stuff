@@ -103,7 +103,6 @@ function Healthbar:_buildUI()
     self._root = root
 
     local hud = Instance.new("CanvasGroup"); hud.Name, hud.BackgroundTransparency, hud.AnchorPoint, hud.Position, hud.Size, hud.GroupTransparency, hud.Parent = "HUD", 1, Vector2.new(0.5, 0.5), UDim2.new(0.5, 0, 0.5, 0), self._hudSize, 0, root
-    hud.ClipDescendants = false
     self._hud = hud
 
     local uiScale = Instance.new("UIScale"); uiScale.Scale, uiScale.Parent = 1.0, hud
@@ -532,7 +531,7 @@ function Healthbar:update()
 
     self:_updateArrows(now)
 
-    -- DYNAMIC OPACITY (Forces visibility on target)
+    -- DYNAMIC OPACITY
     local finalHudAlpha
     if cfg.ALWAYS_VISIBLE then finalHudAlpha = cfg.ALWAYS_VISIBLE_ALPHA
     elseif cfg.OPACITY_ENABLED then
