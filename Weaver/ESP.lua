@@ -76,9 +76,20 @@ local DEFAULTS = {
     HB_LOWHP_FILL_BOTTOM      = Color3.fromRGB(0, 0, 0),
     HB_LOWHP_TEXT_TOP         = Color3.fromRGB(255, 120, 120),
     HB_LOWHP_TEXT_BOTTOM      = Color3.fromRGB(180, 0, 0),
-    HB_ALPHA_BASE  = 0.3,
-    HB_ALPHA_SIGHT = 0.15,
-    HB_ALPHA_LOOK  = 0.0,
+    -- Highlight Toggles
+    HL_FILL_ENABLED        = true,
+    HL_OUTLINE_ENABLED     = true,
+
+    -- Fill Transparencies
+    HL_FILL_NONE           = 0.9,
+    HL_FILL_SEEN           = 0.5,
+    HL_FILL_AIMING         = 0.5,
+
+    -- Outline Transparencies
+    HL_OUTLINE_DYNAMIC     = true, 
+    HL_OUTLINE_NONE        = 0.9,
+    HL_OUTLINE_SEEN        = 0.5,
+    HL_OUTLINE_AIMING      = 0.5,
     HB_BG_EXTRA_TRANSPARENCY     = 0.15,
     HB_NUMBER_EXTRA_TRANSPARENCY = 0.0,
     HB_SHOW_NUMBER       = false,
