@@ -53,6 +53,8 @@ local DEFAULTS = {
     HB_ENABLED        = true,
     HB_POSITION       = "Left",       
     HB_ORIENTATION    = "Vertical", 
+    HB_SCALE_WITH_DISTANCE = true, -- NEW
+    HB_DISTANCE_SCALE_MIN  = 0.3,  -- NEW
     HB_OFFSET_X       = 0,
     HB_OFFSET_Y       = 0,
     HB_OFFSET_Z       = 0,
@@ -269,7 +271,7 @@ function ESP:_computeFlashTransparency(t)
     return cfg.FLASH_LOW + (1 - math.abs(2 * phase - 1)) * (cfg.FLASH_HIGH - cfg.FLASH_LOW)
 end
 
-function ESP:_applyLayout(obj, scale, threatState, ntSize)
+function ESP:_applyLayout(obj, scale, threatState, ntSize, dist)
     local cfg = self.config
     local isSplit = (cfg.ESP_NAME_FORMAT == "Split")
     local toolSize = math.max(6, ntSize + cfg.ESP_TOOL_SIZE_DELTA)
@@ -295,9 +297,19 @@ function ESP:_applyLayout(obj, scale, threatState, ntSize)
         if obj.tool.Visible then obj.tool.Position, obj.tool.Size = UDim2.fromOffset(0, y), UDim2.fromOffset(cfg.ESP_NAME_WIDTH, toolH) end
     end
 
+    -- Healthbar Geometry (handles orientation and distance scaling)
     if cfg.HB_ENABLED then
+        local scaleFactor = 1
+        if cfg.HB_SCALE_WITH_DISTANCE then
+            local distRatio = math.clamp(dist / math.max(cfg.ESPMaxDistance, 1), 0, 1)
+            scaleFactor = 1 - (1 - cfg.HB_DISTANCE_SCALE_MIN) * distRatio
+        end
+        
+        local hbLen = cfg.HB_LENGTH * scaleFactor
+        local hbThick = cfg.HB_THICKNESS * scaleFactor
+        
         local isVert = (cfg.HB_ORIENTATION == "Vertical")
-        local bW, bH = isVert and cfg.HB_THICKNESS or cfg.HB_LENGTH, isVert and cfg.HB_LENGTH or cfg.HB_THICKNESS
+        local bW, bH = isVert and hbThick or hbLen, isVert and hbLen or hbThick
         obj.hbBillboard.Size, obj.hbBack.Size = UDim2.fromOffset(bW, bH), UDim2.fromScale(1, 1)
         if obj.hbNum then obj.hbNum.Size, obj.hbNum.Position = UDim2.fromScale(1, 1), UDim2.fromScale(0, 0) end
     end
@@ -415,7 +427,7 @@ function ESP:_updatePlayer(player, now)
     else
         obj.bbTop.StudsOffset = cfg.ESP_STUDS_OFFSET
     end
-    self:_applyLayout(obj, scale, threatState, ntSize)
+    self:_applyLayout(obj, scale, threatState, ntSize, dist)
 end
 
 function ESP:update()
