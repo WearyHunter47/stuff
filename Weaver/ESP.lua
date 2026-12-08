@@ -1,4 +1,4 @@
---[[ //ESP V2.4 — Weaver Module\\ ]]
+--[[ //ESP V2.5 — Weaver Module\\ ]]
 local Players          = game:GetService("Players")
 local RunService       = game:GetService("RunService")
 local CoreGui          = game:GetService("CoreGui")
@@ -37,7 +37,6 @@ local DEFAULTS = {
     HL_OUTLINE_SEEN        = 0.5,
     HL_OUTLINE_AIMING      = 0.5,
 
-    -- Target Part Highlight
     TARGET_HIGHLIGHT_ENABLED = true,
     TARGET_HIGHLIGHT_COLOR_MODE = "Fixed", -- "Fixed" | "Team" | "Health"
     TARGET_HIGHLIGHT_FIXED_COLOR = Color3.fromRGB(255, 100, 100),
@@ -51,7 +50,7 @@ local DEFAULTS = {
     NT_ALPHA_BASE   = 0.6,
     NT_ALPHA_SIGHT  = 0.3,
     NT_ALPHA_LOOK   = 0.0,
-    NT_ALPHA_AIM_CONFIRMATION = 0.8, -- Opacity when AimTools targets them
+    NT_ALPHA_AIM_CONFIRMATION = 0.8,
     NT_SIZE_BASE    = 11,
     NT_SIZE_SIGHT   = 14,
     NT_SIZE_LOOK    = 18,
@@ -225,7 +224,9 @@ function ESP:_createObject(player)
     highlight.DepthMode, highlight.Enabled, highlight.Parent = Enum.HighlightDepthMode.AlwaysOnTop, false, CoreGui
 
     local targetHighlight = Instance.new("Highlight")
-    targetHighlight.DepthMode, targetHighlight.Enabled, targetHighlight.Parent = Enum.HighlightDepthMode.AlwaysOnTop, false, CoreGui
+    targetHighlight.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    targetHighlight.Enabled = false
+    targetHighlight.Parent = CoreGui
 
     local bbTop = Instance.new("BillboardGui")
     bbTop.AlwaysOnTop, bbTop.LightInfluence, bbTop.Size, bbTop.Enabled, bbTop.ClipsDescendants = true, 0, UDim2.fromOffset(100, 32), false, false
@@ -355,7 +356,7 @@ function ESP:_updatePlayer(player, now)
     local threatState, vis = self:_getThreatState(player)
     
     local isAimConfirmed = cfg._BUS and cfg._BUS.ViewLines and cfg._BUS.ViewLines.ValidTarget[player] == true
-    local targetPartName = cfg._BUS and cfg._BUS.AimTools and cfg._BUS.AimTools.TargetPart
+    local targetPartName = cfg._BUS and cfg._BUS.AimTools and cfg._BUS.AimTools.TargetPartReal
 
     if threatState == "aiming" and obj.threatState ~= "aiming" and cfg.FLASH_ENABLED then obj.flashStart = now end
     if threatState ~= "aiming" then obj.flashStart = nil end
@@ -394,16 +395,8 @@ function ESP:_updatePlayer(player, now)
 
     -- Target Part Highlight
     if cfg.TARGET_HIGHLIGHT_ENABLED and isAimConfirmed and targetPartName then
-        local partToHighlight = nil
-        for _, p in ipairs(char:GetChildren()) do
-            if p:IsA("BasePart") then
-                local mapped = string.upper(p.Name):gsub("%s", "")
-                if mapped:find(targetPartName:gsub("%.", "")) or targetPartName:find(mapped) then
-                    partToHighlight = p; break
-                end
-            end
-        end
-        if partToHighlight then
+        local partToHighlight = char:FindFirstChild(targetPartName)
+        if partToHighlight and partToHighlight:IsA("BasePart") then
             obj.targetHighlight.Adornee = partToHighlight
             obj.targetHighlight.Enabled = true
             
@@ -429,7 +422,6 @@ function ESP:_updatePlayer(player, now)
 
     local cf = self:_centerFactor(root.Position)
     if cf > 0 then
-        -- If Aim Confirmed, use NT_ALPHA_AIM_CONFIRMATION instead of CENTER_MAX_ALPHA
         local targetFadeAlpha = isAimConfirmed and cfg.NT_ALPHA_AIM_CONFIRMATION or cfg.CENTER_MAX_ALPHA
         ntAlpha = ntAlpha + (targetFadeAlpha - ntAlpha) * cf
     end
